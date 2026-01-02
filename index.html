@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="id" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Susun Langkahku!</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="/_sdk/data_sdk.js"></script>
+  <style>
+    body { box-sizing: border-box; }
+    @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+    @keyframes slideIn { from { opacity: 0; transform: translateX(-20px); } to { opacity: 1; transform: translateX(0); } }
+    @keyframes celebrate { 0%, 100% { transform: scale(1) rotate(0deg); } 25% { transform: scale(1.1) rotate(-5deg); } 75% { transform: scale(1.1) rotate(5deg); } }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    .instruction-card { transition: all 0.3s ease; cursor: grab; }
+    .instruction-card:active { cursor: grabbing; transform: scale(1.05); }
+    .instruction-card:hover { box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15); }
+    .drop-zone { transition: all 0.3s ease; }
+    .drop-zone.drag-over { background-color: #dbeafe; border-color: #3b82f6; transform: scale(1.02); }
+    .animate-slide-in { animation: slideIn 0.5s ease; }
+    .animate-celebrate { animation: celebrate 0.6s ease; }
+    .animate-pulse { animation: pulse 2s ease-in-out infinite; }
+  </style>
+ </head>
+ <body class="h-full m-0 p-0">
+  <div id="app" class="h-full w-full"></div>
+  <script>
+    const defaultConfig = {
+      background_color: "#f0f9ff",
+      surface_color: "#ffffff",
+      text_color: "#1e293b",
+      primary_action_color: "#8b5cf6",
+      secondary_action_color: "#06b6d4",
+      font_family: "Arial",
+      font_size: 16,
+      main_title: "Susun Langkahku!",
+      welcome_text: "Belajar menyusun instruksi dengan logis seperti programmer!",
+      start_button: "Mulai",
+      run_button: "Jalankan",
+      reset_button: "Ulangi",
+      success_message: "Selamat! Urutan instruksimu benar!",
+      error_message: "Ulangi lagi! Periksa urutan instruksimu."
+    };
+
+    let currentScreen = 'welcome';
+    let currentActivity = null;
+    let instructionSequence = [];
+    let draggedCard = null;
+    let isAnimating = false;
+    let isSuccess = false; // State baru untuk cek keberhasilan
+    let completedActivities = [];
+    let shuffledInstructions = [];
+
+    const activities = {
+      search: {
+        id: 'search',
+        name: 'Algoritma Pencarian Buku',
+        icon: '📚',
+        description: 'Carilah buku di perpustakaan digital',
+        instructions: [
+          { id: 1, text: 'Buka aplikasi perpustakaan', icon: '📱' },
+          { id: 2, text: 'Ketik judul buku di kolom pencarian', icon: '⌨️' },
+          { id: 3, text: 'Klik tombol "Cari"', icon: '🔍' },
+          { id: 4, text: 'Pilih buku dari hasil pencarian', icon: '👆' },
+          { id: 5, text: 'Klik "Pinjam Buku"', icon: '📖' },
+          { id: 6, text: 'Buku masuk ke rak digitalmu', icon: '✅' }
+        ],
+        correctOrder: [1, 2, 3, 4, 5, 6],
+        goal: 'Buku berhasil dipinjam!'
+      },
+      sort: {
+        id: 'sort',
+        name: 'Algoritma Urut Angka',
+        icon: '🔢',
+        description: 'Urutkan angka dari kecil ke besar',
+        instructions: [
+          { id: 1, text: 'Lihat deretan angka: 5, 2, 8, 1', icon: '👀' },
+          { id: 2, text: 'Cari angka terkecil (1)', icon: '🔍' },
+          { id: 3, text: 'Pindahkan 1 ke posisi pertama', icon: '➡️' },
+          { id: 4, text: 'Cari angka terkecil berikutnya (2)', icon: '🔎' },
+          { id: 5, text: 'Pindahkan 2 ke posisi kedua', icon: '➡️' },
+          { id: 6, text: 'Ulangi sampai semua terurut', icon: '🔄' }
+        ],
+        correctOrder: [1, 2, 3, 4, 5, 6],
+        goal: 'Angka terurut: 1, 2, 5, 8!'
+      },
+      login: {
+        id: 'login',
+        name: 'Algoritma Login Aplikasi',
+        icon: '🔐',
+        description: 'Cara login ke aplikasi dengan aman',
+        instructions: [
+          { id: 1, text: 'Buka aplikasi di HP', icon: '📱' },
+          { id: 2, text: 'Ketik username', icon: '👤' },
+          { id: 3, text: 'Ketik password', icon: '🔑' },
+          { id: 4, text: 'Klik tombol "Login"', icon: '✔️' },
+          { id: 5, text: 'Tunggu verifikasi', icon: '⏳' }
+        ],
+        correctOrder: [1, 2, 3, 4, 5],
+        goal: 'Login berhasil!'
+      }
+    };
+
+    function shuffleArray(array) {
+      const shuffled = [...array];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      return shuffled;
+    }
+
+    function render() {
+      const config = window.elementSdk?.config || defaultConfig;
+      const app = document.getElementById('app');
+      
+      if (currentScreen === 'welcome') {
+        app.innerHTML = renderWelcomeScreen();
+      } else if (currentScreen === 'activities') {
+        app.innerHTML = renderActivitiesScreen();
+      } else if (currentScreen === 'activity') {
+        app.innerHTML = renderActivityScreen();
+      }
+      
+      onConfigChange(config);
+      attachEventListeners();
+    }
+
+    // --- RENDER SCREENS ---
+    function renderWelcomeScreen() {
+      return `
+        <div class="h-full flex items-center justify-center p-8" style="background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);">
+          <div class="text-center max-w-2xl animate-slide-in">
+            <div class="mb-8">
+              <div class="text-8xl mb-6" style="animation: bounce 2s infinite;">🤖</div>
+              <h1 class="main-title font-bold mb-4"></h1>
+              <p class="welcome-text body-text mb-8"></p>
+              <div class="text-4xl mb-4">💻 🧠 🎮</div>
+            </div>
+            <button class="start-button px-12 py-4 rounded-full text-white font-bold shadow-lg transform hover:scale-105 transition-all" onclick="goToActivities()">
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderActivitiesScreen() {
+      const activityList = Object.values(activities).map(activity => {
+        const isCompleted = completedActivities.includes(activity.id);
+        return `
+          <div class="activity-card p-6 rounded-2xl shadow-lg cursor-pointer transform hover:scale-105 transition-all border-2 border-purple-200" onclick="selectActivity('${activity.id}')">
+            <div class="text-6xl mb-4">${activity.icon}</div>
+            <h3 class="section-heading font-bold mb-2">${activity.name}</h3>
+            <p class="body-text text-sm mb-4 text-gray-600">${activity.description}</p>
+            ${isCompleted ? '<div class="text-2xl">✅ Selesai</div>' : '<div class="text-sm text-purple-600 font-semibold">Mulai →</div>'}
+          </div>
+        `;
+      }).join('');
+      
+      return `
+        <div class="h-full p-8 overflow-auto" style="background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);">
+          <div class="max-w-6xl mx-auto">
+            <div class="text-center mb-8">
+              <h2 class="main-title font-bold mb-2"></h2>
+              <div class="inline-block bg-purple-600 text-white px-4 py-2 rounded-full text-sm font-semibold">
+                🎯 Pilih tantangan algoritma di bawah ini!
+              </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+              ${activityList}
+            </div>
+            <div class="text-center">
+              <button class="px-8 py-3 rounded-full bg-gray-500 text-white font-bold shadow-md hover:bg-gray-600 transition-all" onclick="goToWelcome()">
+                Kembali ke Awal
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderActivityScreen() {
+      if (!currentActivity) return '';
+      const activity = activities[currentActivity];
+      
+      const availableInstructions = shuffledInstructions.map(inst => {
+        const isUsed = instructionSequence.some(seq => seq && seq.id === inst.id);
+        return `
+          <div class="instruction-card p-4 rounded-xl shadow-md ${isUsed ? 'opacity-30 pointer-events-none' : ''}" 
+               draggable="${!isUsed && !isAnimating}" 
+               data-instruction-id="${inst.id}"
+               style="border: 3px solid #a78bfa;">
+            <div class="text-3xl mb-1">${inst.icon}</div>
+            <div class="text-xs font-bold leading-tight">${inst.text}</div>
+          </div>
+        `;
+      }).join('');
+      
+      const sequenceSlots = Array(activity.instructions.length).fill(0).map((_, index) => {
+        const instruction = instructionSequence[index];
+        return `
+          <div class="drop-zone p-2 rounded-xl border-2 border-dashed min-h-[80px] flex flex-col items-center justify-center bg-white" 
+               data-slot-index="${index}">
+            ${instruction ? `
+              <div class="text-2xl">${instruction.icon}</div>
+              <div class="text-[10px] font-bold text-center px-1">${instruction.text}</div>
+              ${!isAnimating && !isSuccess ? `<button class="mt-1 text-[10px] text-red-500 hover:underline" onclick="removeFromSequence(${index})">Hapus</button>` : ''}
+            ` : `
+              <div class="text-gray-300 text-[10px] font-bold">Langkah ${index + 1}</div>
+            `}
+          </div>
+        `;
+      }).join('');
+
+      // Fitur Tombol Pojok Kanan Atas Dinamis
+      let topButton = '';
+      if (isSuccess) {
+        topButton = `<button class="bg-green-500 hover:bg-green-600 px-6 py-3 rounded-full text-white font-bold shadow-lg animate-bounce" onclick="goToActivities()">
+                        Lanjutkan ke Menu Utama ➔
+                     </button>`;
+      } else {
+        topButton = `<button class="bg-gray-400 hover:bg-gray-500 px-6 py-3 rounded-full text-white font-bold shadow-md" onclick="goToActivities()">
+                        Kembali
+                     </button>`;
+      }
+      
+      return `
+        <div class="h-full flex flex-col p-6 overflow-hidden" style="background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);">
+          <div class="flex items-center justify-between mb-6">
+            <div>
+              <h2 class="section-heading font-bold flex items-center gap-2">
+                <span class="text-4xl">${activity.icon}</span> ${activity.name}
+              </h2>
+            </div>
+            <div>${topButton}</div>
+          </div>
+          
+          <div class="flex-1 grid grid-cols-12 gap-6 min-h-0">
+            <div class="col-span-3 flex flex-col overflow-hidden">
+              <h3 class="font-bold mb-2 text-sm">📦 Bahan Instruksi</h3>
+              <div class="flex-1 grid grid-cols-1 gap-2 overflow-y-auto pr-2" id="available-instructions">
+                ${availableInstructions}
+              </div>
+            </div>
+            
+            <div class="col-span-4 flex flex-col overflow-hidden">
+              <h3 class="font-bold mb-2 text-sm">📋 Susun di Sini</h3>
+              <div class="flex-1 grid grid-cols-2 gap-2 overflow-y-auto pr-2" id="sequence-area">
+                ${sequenceSlots}
+              </div>
+              <div class="flex gap-2 mt-4">
+                <button class="run-button flex-1 py-3 rounded-xl text-white font-bold shadow-lg disabled:opacity-50" 
+                        onclick="runSimulation()" 
+                        ${instructionSequence.filter(Boolean).length < activity.instructions.length || isAnimating || isSuccess ? 'disabled' : ''}>
+                </button>
+                <button class="reset-button px-6 py-3 rounded-xl text-white font-bold" 
+                        onclick="resetSequence()" ${isAnimating ? 'disabled' : ''}>
+                  🔄
+                </button>
+              </div>
+            </div>
+            
+            <div class="col-span-5 flex flex-col">
+              <h3 class="font-bold mb-2 text-sm">🎬 Hasil Program</h3>
+              <div class="flex-1 rounded-2xl shadow-inner p-4 flex flex-col justify-center items-center relative overflow-hidden" style="background: white;" id="visualization">
+                <div id="visual-content" class="text-center">
+                  <div class="text-8xl opacity-20">${activity.icon}</div>
+                  <p class="text-gray-400 mt-4 font-bold italic">Tarik semua instruksi lalu klik Jalankan!</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // --- LOGIC FUNCTIONS ---
+    async function runSimulation() {
+      if (isAnimating) return;
+      
+      isAnimating = true;
+      const activity = activities[currentActivity];
+      const visualContainer = document.getElementById('visual-content');
+      const isCorrect = instructionSequence.every((inst, index) => inst && inst.id === activity.correctOrder[index]);
+      
+      // Proses Animasi Per Langkah
+      for (let i = 0; i < instructionSequence.length; i++) {
+        const inst = instructionSequence[i];
+        visualContainer.innerHTML = `
+          <div class="animate-pulse">
+            <div class="text-8xl mb-4">${inst.icon}</div>
+            <div class="bg-purple-100 p-4 rounded-xl border-2 border-purple-300">
+              <p class="text-purple-800 font-bold">Menjalankan Langkah ${i+1}:</p>
+              <p class="text-purple-600">${inst.text}</p>
+            </div>
+          </div>
+        `;
+        await new Promise(r => setTimeout(r, 1200));
+      }
+
+      // Tampilkan Hasil Akhir
+      isSuccess = isCorrect;
+      
+      if (isCorrect) {
+        visualContainer.innerHTML = `
+          <div class="animate-celebrate text-center">
+            <div class="text-7xl mb-2">🎉</div>
+            <h3 class="text-2xl font-bold text-green-600 mb-2">${defaultConfig.success_message}</h3>
+            <div class="bg-green-50 p-4 rounded-lg border-2 border-green-200">
+              <p class="text-green-700">${activity.goal}</p>
+            </div>
+          </div>
+        `;
+        if (!completedActivities.includes(activity.id)) {
+          completedActivities.push(activity.id);
+          saveProgress(activity.id, activity.name);
+        }
+      } else {
+        visualContainer.innerHTML = `
+          <div class="text-center">
+            <div class="text-7xl mb-2">❌</div>
+            <h3 class="text-2xl font-bold text-red-600 mb-2">${defaultConfig.error_message}</h3>
+            <p class="text-gray-500">Urutan langkahmu masih ada yang terbalik.</p>
+            <button class="mt-4 px-6 py-2 bg-red-500 text-white rounded-full font-bold" onclick="resetSequence()">Coba Lagi</button>
+          </div>
+        `;
+      }
+      
+      isAnimating = false;
+      // Re-render hanya untuk mengupdate tombol navigasi di pojok kanan atas
+      render();
+    }
+
+    function attachEventListeners() {
+      const cards = document.querySelectorAll('.instruction-card[draggable="true"]');
+      cards.forEach(card => {
+        card.addEventListener('dragstart', (e) => {
+          draggedCard = { id: parseInt(e.target.dataset.instructionId) };
+          e.target.style.opacity = '0.4';
+        });
+        card.addEventListener('dragend', (e) => e.target.style.opacity = '1');
+      });
+
+      const zones = document.querySelectorAll('.drop-zone');
+      zones.forEach(zone => {
+        zone.addEventListener('dragover', (e) => e.preventDefault());
+        zone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          const slotIndex = parseInt(e.currentTarget.dataset.slotIndex);
+          if (draggedCard && !instructionSequence[slotIndex]) {
+            const activity = activities[currentActivity];
+            instructionSequence[slotIndex] = activity.instructions.find(i => i.id === draggedCard.id);
+            render();
+          }
+        });
+      });
+    }
+
+    function removeFromSequence(index) {
+      instructionSequence[index] = null;
+      render();
+    }
+
+    function resetSequence() {
+      instructionSequence = [];
+      isSuccess = false;
+      isAnimating = false;
+      render();
+    }
+
+    function selectActivity(id) {
+      currentActivity = id;
+      currentScreen = 'activity';
+      instructionSequence = [];
+      isSuccess = false;
+      shuffledInstructions = shuffleArray(activities[id].instructions);
+      render();
+    }
+
+    function goToActivities() {
+      currentScreen = 'activities';
+      isSuccess = false;
+      render();
+    }
+
+    function goToWelcome() {
+      currentScreen = 'welcome';
+      render();
+    }
+
+    // Fungsi SDK (Sama seperti sebelumnya)
+    async function onConfigChange(config) {
+      const app = document.getElementById('app');
+      if (!app) return;
+      app.style.backgroundColor = config.background_color || defaultConfig.background_color;
+      app.style.color = config.text_color || defaultConfig.text_color;
+      
+      app.querySelectorAll('.main-title').forEach(el => el.textContent = config.main_title || defaultConfig.main_title);
+      app.querySelectorAll('.welcome-text').forEach(el => el.textContent = config.welcome_text || defaultConfig.welcome_text);
+      app.querySelectorAll('.start-button').forEach(el => {
+        el.textContent = config.start_button || defaultConfig.start_button;
+        el.style.backgroundColor = config.primary_action_color || defaultConfig.primary_action_color;
+      });
+      app.querySelectorAll('.run-button').forEach(el => {
+        el.textContent = config.run_button || defaultConfig.run_button;
+        el.style.backgroundColor = config.primary_action_color || defaultConfig.primary_action_color;
+      });
+      app.querySelectorAll('.reset-button').forEach(el => {
+        el.style.backgroundColor = config.secondary_action_color || defaultConfig.secondary_action_color;
+      });
+    }
+
+    async function saveProgress(id, name) {
+      if (window.dataSdk) {
+        await window.dataSdk.create({ activity_id: id, activity_name: name, completed: true, timestamp: new Date().toISOString() });
+      }
+    }
+
+    async function init() {
+      if (window.dataSdk) {
+        await window.dataSdk.init({
+          onDataChanged(data) {
+            completedActivities = [...new Set(data.filter(d => d.completed).map(d => d.activity_id))];
+            render();
+          }
+        });
+      }
+      if (window.elementSdk) {
+        await window.elementSdk.init({ defaultConfig, onConfigChange });
+      }
+      render();
+    }
+
+    init();
+  </script>
+ </body>
+</html>
